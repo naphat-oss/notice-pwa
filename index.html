@@ -12,6 +12,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="งานด่วน สพป." />
   <link rel="apple-touch-icon" href="./icon-192.png" />
+  <!-- OneSignal Web Push SDK v16 -->
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 
   <!-- ฟอนต์ภาษาไทยอ่านง่าย -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -768,6 +770,18 @@
       </div>
     </div>
 
+<!-- กล่องปุ่มเปิดรับแจ้งเตือนเด้งหน้าจอมือถือ -->
+    <div id="notifyCard" class="install-card" style="border-color:#fca5a5; background:linear-gradient(135deg,#ffffff 0%,#fef2f2 100%);">
+      <div class="install-title" style="color:#b91c1c;">
+        <span>🔔 เปิดรับแจ้งเตือนงานด่วนเด้งหน้าจอ</span>
+        <button class="btn-close-install" onclick="document.getElementById('notifyCard').classList.remove('show')">✕</button>
+      </div>
+      <div class="install-desc" id="notifyDesc">กดเปิดครั้งเดียว เพื่อรับข้อความเตือนเมื่อมีหนังสือด่วนหรือใกล้ถึงวันสอบ</div>
+      <button id="btnEnableNotify" class="btn-install-big" style="background:linear-gradient(135deg,#dc2626,#b91c1c);" onclick="enablePushNotification()">
+        กดเปิดการแจ้งเตือน
+      </button>
+    </div>
+
     <!-- ==================== แท็บ 1: หน้าหลัก ==================== -->
     <main id="pane-home" class="tab-pane active">
       <div class="section">
@@ -922,6 +936,7 @@
     const CONFIG = {
       API_URL: 'https://script.google.com/macros/s/AKfycbwIynETCP5XZiJe5UTkvtzvfjy0byjxWDK9kKaSDRX1Nwjc4KnRQRZ7uUVT98C0jYjY/exec',
       AMSS_LOGIN_URL: 'https://www.mkarea3.go.th/amss68/index.php' // เปลี่ยนเป็นลิงก์หน้าล็อกอิน AMSS++ ของเขตฯ จริงได้เลยครับ
+      ONESIGNAL_APP_ID: 'cf0eb63b-5ff4-46ed-89ad-a7132324a598'
     };
 
     const STORAGE_CACHE_KEY = 'sppp_pwa_data_cache_v1';
@@ -941,6 +956,7 @@
       registerServiceWorker();
       setupInstallHelpers();
       loadCachedFirstThenFetch();
+      initOneSignalPush();
     });
 
     function registerServiceWorker() {
@@ -1416,6 +1432,83 @@
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
     }
+
+// ------------------------------------------------------------
+ // ระบบเชื่อมต่อ OneSignal Push Notification (รองรับ GitHub Pages Subpath)
+ // ------------------------------------------------------------
+ window.OneSignalDeferred = window.OneSignalDeferred || [];
+
+ function initOneSignalPush() {
+   if (!CONFIG.ONESIGNAL_APP_ID) return;
+
+   const ua = navigator.userAgent || '';
+   const isLine = /Line\//i.test(ua);
+   const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+   if (isLine) return;
+   if (isIos && !isStandalone) return;
+
+   let basePath = window.location.pathname;
+   if (basePath.endsWith('.html')) {
+     basePath = basePath.substring(0, basePath.lastIndexOf('/') + 1);
+   } else if (!basePath.endsWith('/')) {
+     basePath = basePath + '/';
+   }
+
+   window.OneSignalDeferred.push(async function(OneSignal) {
+     try {
+       await OneSignal.init({
+         appId: CONFIG.ONESIGNAL_APP_ID,
+         serviceWorkerParam: { scope: basePath + 'push/onesignal/' },
+         serviceWorkerPath: basePath.replace(/^\//, '') + 'OneSignalSDKWorker.js',
+         allowLocalhostAsSecureOrigin: true
+       });
+
+       const updateNotifyBanner = () => {
+         const optedIn = OneSignal.User.PushSubscription.optedIn;
+         const card = document.getElementById('notifyCard');
+         if (!optedIn) {
+           card.classList.add('show');
+         } else {
+           card.classList.remove('show');
+         }
+       };
+
+       updateNotifyBanner();
+       OneSignal.User.PushSubscription.addEventListener('change', updateNotifyBanner);
+     } catch (err) {
+       console.warn('OneSignal init error:', err);
+     }
+   });
+ }
+
+ function enablePushNotification() {
+   const btn = document.getElementById('btnEnableNotify');
+   btn.disabled = true;
+   btn.textContent = '⏳ กำลังเปิดการแจ้งเตือน...';
+
+   window.OneSignalDeferred.push(async function(OneSignal) {
+     try {
+       await OneSignal.Notifications.requestPermission();
+       await OneSignal.User.PushSubscription.optIn();
+
+       if (OneSignal.User.PushSubscription.optedIn) {
+         document.getElementById('notifyCard').classList.remove('show');
+         showToast('เปิดรับแจ้งเตือนเรียบร้อยแล้วครับ 🔔');
+       } else {
+         btn.disabled = false;
+         btn.textContent = 'กดเปิดการแจ้งเตือน';
+         showToast('กรุณากด "อนุญาต (Allow)" ที่หน้าต่างแจ้งเตือนของเบราว์เซอร์');
+       }
+     } catch (err) {
+       btn.disabled = false;
+       btn.textContent = 'กดเปิดการแจ้งเตือน';
+       showToast('ไม่สามารถเปิดแจ้งเตือนได้: ' + err.message);
+     }
+   });
+ }
+
   </script>
 </body>
 </html>
