@@ -1511,5 +1511,42 @@
  }
 
   </script>
+
+<script>
+(function() {
+  var params = new URLSearchParams(window.location.search);
+  var targetDoc = params.get('doc');
+  if (!targetDoc) return;
+  var tries = 0;
+  var timer = setInterval(function() {
+    tries++;
+    var els = document.querySelectorAll('button, [role="button"], nav div, nav a');
+    var searchTab = null;
+    for (var i = 0; i < els.length; i++) {
+      if ((els[i].innerText || '').trim() === 'ค้นหา') {
+        searchTab = els[i];
+        break;
+      }
+    }
+    if (searchTab) {
+      searchTab.click();
+      setTimeout(function() {
+        var inputs = document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])');
+        for (var j = 0; j < inputs.length; j++) {
+          if (inputs[j].offsetParent !== null) {
+            inputs[j].value = targetDoc;
+            inputs[j].dispatchEvent(new Event('input', { bubbles: true }));
+            inputs[j].dispatchEvent(new Event('change', { bubbles: true }));
+            break;
+          }
+        }
+      }, 250);
+      clearInterval(timer);
+    }
+    if (tries > 30) clearInterval(timer);
+  }, 200);
+})();
+</script>
+  
 </body>
 </html>
