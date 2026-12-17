@@ -1601,6 +1601,368 @@
   setTimeout(updateAppBadge, 1500);
 })();
 </script>
+
+<script>
+(function() {
+  // 1) วางลิงก์ Web App URL ที่ลงท้ายด้วย /exec แทนข้อความด้านล่าง
+  var AMSS_API_URL = 'https://script.google.com/macros/s/AKfycbwIynETCP5XZiJe5UTkvtzvfjy0byjxWDK9kKaSDRX1Nwjc4KnRQRZ7uUVT98C0jYjY/exec';
+  var AMSS_REAL_URL = 'https://mkarea3.go.th/amss68/index.php?option=book&task=main/receive';
+  var CACHE_KEY = 'AMSS_MIRROR_CACHE_V1';
+
+  var allItems = [];
+  var filteredItems = [];
+  var activeFilter = 'ทั้งหมด';
+  var searchQuery = '';
+  var isLoading = false;
+
+  function esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtSyncTime(s) {
+    var txt = String(s || '').trim();
+    if (!txt) return '';
+    if (txt.indexOf('GMT') !== -1) {
+      var d = new Date(txt);
+      if (!isNaN(d.getTime())) {
+        var p = function(n) { return n < 10 ? '0' + n : '' + n; };
+        return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + (d.getFullYear() + 543) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+      }
+    }
+    return txt;
+  }
+
+  function copyText(text, btnEl) {
+    var done = function() {
+      if (!btnEl) return;
+      var old = btnEl.textContent;
+      btnEl.textContent = '✅ คัดลอกแล้ว';
+      setTimeout(function() { btnEl.textContent = old; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function() { fallbackCopy(text, done); });
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    if (done) done();
+  }
+
+  function injectStyles() {
+    if (document.getElementById('amssMirrorStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'amssMirrorStyle';
+    st.textContent =
+      '#amssMirrorFab{position:fixed;right:14px;bottom:82px;z-index:9990;background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;border:none;border-radius:999px;padding:10px 14px;font-size:13px;font-weight:700;font-family:inherit;box-shadow:0 8px 20px rgba(30,58,138,.35);cursor:pointer;display:flex;align-items:center;gap:6px;}' +
+      '#amssMirrorFab:active{transform:scale(.96);}' +
+      '#amssMirrorOverlay{position:fixed;inset:0;z-index:10050;background:#f1f5f9;display:none;flex-direction:column;font-family:inherit;color:#0f172a;}' +
+      '#amssMirrorOverlay.open{display:flex;}' +
+      '.amss-hdr{background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;padding:14px 14px 12px;box-shadow:0 4px 14px rgba(15,23,42,.2);}' +
+      '.amss-hdr-top{max-width:680px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;}' +
+      '.amss-title{font-size:17px;font-weight:800;line-height:1.25;}' +
+      '.amss-sub{font-size:12px;color:#cbd5e1;margin-top:2px;}' +
+      '.amss-hdr-btns{display:flex;gap:6px;flex-shrink:0;}' +
+      '.amss-hbtn{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:4px;}' +
+      '.amss-hbtn:active{background:rgba(255,255,255,.28);}' +
+      '.amss-tools{max-width:680px;margin:10px auto 0;}' +
+      '.amss-search{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:none;font-size:14px;font-family:inherit;outline:none;background:#fff;color:#0f172a;}' +
+      '.amss-chips{max-width:680px;margin:8px auto 0;display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;}' +
+      '.amss-chips::-webkit-scrollbar{display:none;}' +
+      '.amss-chip{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;}' +
+      '.amss-chip.active{background:#1e3a8a;color:#fff;border-color:#1e3a8a;}' +
+      '.amss-body{flex:1;overflow-y:auto;padding:12px 12px calc(24px + env(safe-area-inset-bottom,0px));}' +
+      '.amss-inner{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:10px;}' +
+      '.amss-card{background:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 2px 10px rgba(15,23,42,.06);border-left:4px solid #16a34a;}' +
+      '.amss-card.u-top{border-left-color:#dc2626;}' +
+      '.amss-card.u-high{border-left-color:#ea580c;}' +
+      '.amss-card.u-mid{border-left-color:#eab308;}' +
+      '.amss-row1{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;}' +
+      '.amss-badges{display:flex;flex-wrap:wrap;gap:5px;align-items:center;}' +
+      '.amss-badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:#dcfce7;color:#166534;}' +
+      '.amss-badge.u-top{background:#fee2e2;color:#991b1b;}' +
+      '.amss-badge.u-high{background:#ffedd5;color:#9a3412;}' +
+      '.amss-badge.u-mid{background:#fef9c3;color:#854d0e;}' +
+      '.amss-badge.cat{background:#eff6ff;color:#1e40af;}' +
+      '.amss-id{font-size:11px;font-weight:700;color:#475569;background:#f1f5f9;padding:3px 8px;border-radius:8px;}' +
+      '.amss-subj{font-size:15px;font-weight:700;line-height:1.45;color:#0f172a;margin-bottom:6px;word-break:break-word;}' +
+      '.amss-meta{font-size:12px;color:#475569;line-height:1.55;}' +
+      '.amss-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:8px;border-top:1px dashed #e2e8f0;justify-content:flex-end;}' +
+      '.amss-abtn{border:1px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:10px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:4px;}' +
+      '.amss-abtn.line{background:#ecfdf5;border-color:#a7f3d0;color:#047857;}' +
+      '.amss-note{text-align:center;font-size:13px;color:#475569;background:#fff;border-radius:14px;padding:24px 16px;box-shadow:0 2px 10px rgba(15,23,42,.05);}' +
+      '.amss-bar-wrap{max-width:680px;margin:0 auto 2px;}' +
+      '.amss-status{font-size:11px;color:#64748b;text-align:right;margin-bottom:4px;}';
+    document.head.appendChild(st);
+  }
+
+  function buildUI() {
+    if (document.getElementById('amssMirrorOverlay')) return;
+    injectStyles();
+
+    var fab = document.createElement('button');
+    fab.id = 'amssMirrorFab';
+    fab.type = 'button';
+    fab.innerHTML = '📥 หนังสือรับ';
+    fab.onclick = openMirror;
+    document.body.appendChild(fab);
+
+    var ov = document.createElement('div');
+    ov.id = 'amssMirrorOverlay';
+    ov.innerHTML =
+      '<div class="amss-hdr">' +
+        '<div class="amss-hdr-top">' +
+          '<div>' +
+            '<div class="amss-title">📥 หนังสือรับ AMSS++</div>' +
+            '<div class="amss-sub" id="amssSubInfo">ดูหนังสือรับล่าสุดได้ทันทีโดยไม่ต้องล็อกอิน</div>' +
+          '</div>' +
+          '<div class="amss-hdr-btns">' +
+            '<a class="amss-hbtn" href="' + esc(AMSS_REAL_URL) + '" target="_blank" rel="noopener">🌐 เว็บจริง</a>' +
+            '<button class="amss-hbtn" type="button" id="amssRefreshBtn">🔄 รีเฟรช</button>' +
+            '<button class="amss-hbtn" type="button" id="amssCloseBtn">✕</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="amss-tools">' +
+          '<input class="amss-search" type="search" id="amssSearchInput" placeholder="ค้นหาเลขรับ / เลขที่หนังสือ / เรื่อง / หน่วยงาน...">' +
+        '</div>' +
+        '<div class="amss-chips" id="amssChipsWrap"></div>' +
+      '</div>' +
+      '<div class="amss-body">' +
+        '<div class="amss-bar-wrap"><div class="amss-status" id="amssStatusText"></div></div>' +
+        '<div class="amss-inner" id="amssListWrap"></div>' +
+      '</div>';
+    document.body.appendChild(ov);
+
+    document.getElementById('amssCloseBtn').onclick = closeMirror;
+    document.getElementById('amssRefreshBtn').onclick = function() { fetchAmssData(true); };
+    document.getElementById('amssSearchInput').addEventListener('input', function(e) {
+      searchQuery = String(e.target.value || '').trim().toLowerCase();
+      renderList();
+    });
+
+    document.getElementById('amssChipsWrap').addEventListener('click', function(e) {
+      var b = e.target.closest('.amss-chip');
+      if (!b) return;
+      activeFilter = b.getAttribute('data-filter') || 'ทั้งหมด';
+      renderChips();
+      renderList();
+    });
+
+    document.getElementById('amssListWrap').addEventListener('click', function(e) {
+      var cp = e.target.closest('[data-copy-idx]');
+      if (!cp) return;
+      var idx = parseInt(cp.getAttribute('data-copy-idx'), 10);
+      var it = filteredItems[idx];
+      if (!it) return;
+      var text = 'รับที่ ' + it.amssId + (it.docNo ? ' • ' + it.docNo : '') + '\n' + it.subject + (it.group ? '\nจาก: ' + it.group : '') + (it.dateText ? '\nวันเวลา: ' + it.dateText : '');
+      copyText(text, cp);
+    });
+  }
+
+  function countByFilter(key) {
+    if (key === 'ทั้งหมด') return allItems.length;
+    var n = 0;
+    for (var i = 0; i < allItems.length; i++) {
+      var it = allItems[i];
+      if (key === 'ด่วนที่สุด' || key === 'ด่วนมาก' || key === 'ด่วน') {
+        if (String(it.urgency || '').indexOf(key) !== -1) n++;
+      } else if (String(it.category || '') === key) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  function renderChips() {
+    var wrap = document.getElementById('amssChipsWrap');
+    if (!wrap) return;
+    var keys = ['ทั้งหมด', 'ด่วนที่สุด', 'ด่วนมาก', 'ด่วน', 'ส่งงาน', 'ประชุม', 'อบรม', 'เพื่อทราบ'];
+    var html = '';
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var cnt = countByFilter(k);
+      var cls = 'amss-chip' + (activeFilter === k ? ' active' : '');
+      html += '<button type="button" class="' + cls + '" data-filter="' + esc(k) + '">' + esc(k) + ' (' + cnt + ')</button>';
+    }
+    wrap.innerHTML = html;
+  }
+
+  function urgencyClass(urg) {
+    var u = String(urg || '');
+    if (u.indexOf('ด่วนที่สุด') !== -1) return 'u-top';
+    if (u.indexOf('ด่วนมาก') !== -1) return 'u-high';
+    if (u.indexOf('ด่วน') !== -1) return 'u-mid';
+    return '';
+  }
+
+  function renderList() {
+    var wrap = document.getElementById('amssListWrap');
+    var sub = document.getElementById('amssSubInfo');
+    if (!wrap) return;
+
+    filteredItems = [];
+    for (var i = 0; i < allItems.length; i++) {
+      var it = allItems[i];
+      if (activeFilter !== 'ทั้งหมด') {
+        if (activeFilter === 'ด่วนที่สุด' || activeFilter === 'ด่วนมาก' || activeFilter === 'ด่วน') {
+          if (String(it.urgency || '').indexOf(activeFilter) === -1) continue;
+        } else if (String(it.category || '') !== activeFilter) {
+          continue;
+        }
+      }
+      if (searchQuery) {
+        var hay = (String(it.amssId || '') + ' ' + String(it.docNo || '') + ' ' + String(it.subject || '') + ' ' + String(it.group || '') + ' ' + String(it.category || '')).toLowerCase();
+        if (hay.indexOf(searchQuery) === -1) continue;
+      }
+      filteredItems.push(it);
+    }
+
+    if (sub) {
+      sub.textContent = 'แสดง ' + filteredItems.length + ' จาก ' + allItems.length + ' รายการล่าสุด';
+    }
+
+    if (allItems.length === 0 && isLoading) {
+      wrap.innerHTML = '<div class="amss-note">⏳ กำลังดึงรายการหนังสือรับ AMSS++...</div>';
+      return;
+    }
+    if (filteredItems.length === 0) {
+      wrap.innerHTML = '<div class="amss-note">ไม่พบรายการหนังสือที่ตรงกับตัวกรองนี้ครับ</div>';
+      return;
+    }
+
+    var html = '';
+    for (var j = 0; j < filteredItems.length; j++) {
+      var item = filteredItems[j];
+      var uCls = urgencyClass(item.urgency);
+      var urgText = item.urgency && String(item.urgency).trim() ? item.urgency : '🟢 ปกติ';
+      var shareText = '📥 หนังสือรับ AMSS++ (รับที่ ' + item.amssId + ')\n' +
+        (item.docNo ? 'เลขที่: ' + item.docNo + '\n' : '') +
+        'เรื่อง: ' + item.subject +
+        (item.group ? '\nจาก: ' + item.group : '') +
+        (item.dateText ? '\nวันเวลา: ' + item.dateText : '');
+      var lineHref = 'https://line.me/R/msg/text/?' + encodeURIComponent(shareText);
+
+      html +=
+        '<div class="amss-card ' + uCls + '">' +
+          '<div class="amss-row1">' +
+            '<div class="amss-badges">' +
+              '<span class="amss-badge ' + uCls + '">' + esc(urgText) + '</span>' +
+              (item.category ? '<span class="amss-badge cat">' + esc(item.category) + '</span>' : '') +
+            '</div>' +
+            '<span class="amss-id">รับที่ ' + esc(item.amssId) + '</span>' +
+          '</div>' +
+          '<div class="amss-subj">' + esc(item.subject) + '</div>' +
+          '<div class="amss-meta">' +
+            (item.docNo ? '<div>📄 เลขที่: <b>' + esc(item.docNo) + '</b></div>' : '') +
+            (item.group ? '<div>🏢 จาก: ' + esc(item.group) + '</div>' : '') +
+            (item.dateText ? '<div>🕒 ส่งเมื่อ: ' + esc(item.dateText) + '</div>' : '') +
+            (item.syncedAt ? '<div>🔄 ซิงก์เข้าแอป: ' + esc(fmtSyncTime(item.syncedAt)) + '</div>' : '') +
+          '</div>' +
+          '<div class="amss-actions">' +
+            '<button type="button" class="amss-abtn" data-copy-idx="' + j + '">📋 คัดลอกรายละเอียด</button>' +
+            '<a class="amss-abtn line" href="' + esc(lineHref) + '" target="_blank" rel="noopener">💬 แชร์ LINE</a>' +
+          '</div>' +
+        '</div>';
+    }
+    wrap.innerHTML = html;
+  }
+
+  function fetchAmssData(forceNotice) {
+    var statusEl = document.getElementById('amssStatusText');
+    if (!AMSS_API_URL || AMSS_API_URL.indexOf('https://script.google.com/macros/s/') !== 0) {
+      if (statusEl) statusEl.textContent = '⚠️ ยังไม่ได้ใส่ลิงก์ Web App URL ในโค้ด index.html';
+      var lw = document.getElementById('amssListWrap');
+      if (lw) lw.innerHTML = '<div class="amss-note">กรุณาแก้ไขค่า <b>AMSS_API_URL</b> ในไฟล์ index.html ให้เป็นลิงก์ Web App URL ของ Google Apps Script (ลงท้ายด้วย /exec) ครับ</div>';
+      return;
+    }
+    isLoading = true;
+    if (statusEl) statusEl.textContent = forceNotice ? '⏳ กำลังอัปเดตข้อมูลล่าสุด...' : '⏳ กำลังซิงก์รายการ...';
+    if (allItems.length === 0) renderList();
+
+    fetch(AMSS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'get_amss' })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      isLoading = false;
+      if (!data || data.status !== 'ok') {
+        throw new Error((data && data.message) || 'โหลดข้อมูลไม่สำเร็จ');
+      }
+      allItems = Array.isArray(data.items) ? data.items : [];
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), items: allItems }));
+      } catch (e) {}
+      var now = new Date();
+      var p = function(n) { return n < 10 ? '0' + n : '' + n; };
+      if (statusEl) statusEl.textContent = 'อัปเดตล่าสุด ' + p(now.getHours()) + ':' + p(now.getMinutes()) + ' น.';
+      renderChips();
+      renderList();
+    })
+    .catch(function(err) {
+      isLoading = false;
+      if (statusEl) statusEl.textContent = '⚠️ อัปเดตไม่สำเร็จ: ' + String(err.message || err);
+      if (allItems.length === 0) renderList();
+    });
+  }
+
+  function openMirror() {
+    buildUI();
+    var ov = document.getElementById('amssMirrorOverlay');
+    if (ov) ov.classList.add('open');
+    try {
+      var cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (cached && Array.isArray(cached.items) && allItems.length === 0) {
+        allItems = cached.items;
+      }
+    } catch (e) {}
+    renderChips();
+    renderList();
+    fetchAmssData(false);
+  }
+
+  function closeMirror() {
+    var ov = document.getElementById('amssMirrorOverlay');
+    if (ov) ov.classList.remove('open');
+  }
+
+  document.addEventListener('click', function(e) {
+    var cur = e.target;
+    if (!cur || cur.closest('#amssMirrorOverlay') || cur.closest('#amssMirrorFab')) return;
+    for (var depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
+      var raw = String(cur.textContent || '').replace(/\s+/g, '');
+      if (raw.length <= 14 && /^[^\u0E00-\u0E7FA-Za-z0-9]*AMSS\+\+$/.test(raw)) {
+        e.preventDefault();
+        e.stopPropagation();
+        openMirror();
+        return;
+      }
+      cur = cur.parentElement;
+    }
+  }, true);
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', buildUI);
+  } else {
+    buildUI();
+  }
+})();
+</script>
   
 </body>
 </html>
